@@ -15,9 +15,12 @@ const PAYMENT_MODE = process.env.PAYMENT_MODE || 'off';
 let admin = null, db = null;
 function initFirebase() {
   if (db) return db;
-  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  let raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_B64) raw = Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT_B64, 'base64').toString('utf8');
   if (!raw) return null;
   try {
+    // Если ключ вставили с настоящими переносами строк внутри private_key — чиним.
+    raw = raw.replace(/("private_key"\s*:\s*")([\s\S]*?)(")/, (m, a, b, c) => a + b.replace(/\r?\n/g, '\\n') + c);
     admin = require('firebase-admin');
     admin.initializeApp({ credential: admin.credential.cert(JSON.parse(raw)) });
     db = admin.firestore();
@@ -193,4 +196,4 @@ http.createServer(async (req, res) => {
     if (!e.status) console.error(e);
     send(e.status || 500, { error: e.status ? e.message : 'Ошибка сервера' });
   }
-}).listen(PORT, () => console.log('http://localhost:' + PORT, '| payment:', PAYMENT_MODE, '| firebase:', process.env.FIREBASE_SERVICE_ACCOUNT ? 'on' : 'off'));
+}).listen(PORT, () => console.log('http://localhost:' + PORT, '| payment:', PAYMENT_MODE, '| firebase:', (process.env.FIREBASE_SERVICE_ACCOUNT || process.env.FIREBASE_SERVICE_ACCOUNT_B64) ? 'on' : 'off'));
