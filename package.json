@@ -1,1 +1,2 @@
-{ "name": "rbx-site", "version": "1.0.0", "private": true, "scripts": { "start": "node server.js" }, "engines": { "node": ">=18" } }
+{ "name": "rbx-site", "version": "1.0.0", "private": true, "scripts": { "start": "node server.js" },
+  "dependencies": { "firebase-admin": "^12.7.0" }, "engines": { "node": ">=18" } }
