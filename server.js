@@ -95,6 +95,25 @@ async function getPassesRaw(uni) {
   }
 }
 
+// Региональные (управляемые) цены: у такого геймпасса покупатель из другой страны платит меньше,
+// и продавец получает меньше R$, чем рассчитано. Возвращает 'on' | 'off' | 'unknown'.
+async function passRegional(id) {
+  try {
+    const d = await rbx(`https://apis.roblox.com/game-passes/v1/game-passes/${id}/details`);
+    if (!Array.isArray(d.enabledFeatures)) return 'unknown';
+    return d.enabledFeatures.some(x => /regional|managed/i.test(String(x))) ? 'on' : 'off';
+  } catch { return 'unknown'; }
+}
+// Список геймпассов + статус региональных цен только у тех, чья цена равна нужной (не больше 5 запросов).
+async function getPassesChecked(uni, price) {
+  const list = await getPasses(uni);
+  if (price > 0) {
+    const cands = list.filter(p => p.price === price).slice(0, 5);
+    await Promise.all(cands.map(async p => { p.regional = await passRegional(p.id); }));
+  }
+  return list;
+}
+
 // ---------- Живая лента: только реальные выполненные заказы ----------
 const mask = n => String(n).slice(0, 2) + '***';
 const getFeed = () => cached('feed', 60_000, async () => {
@@ -143,6 +162,9 @@ async function createOrder(req, body) {
   const pass = (await getPasses(universeId)).find(p => Number(p.id) === gamepassId);
   if (!pass) throw httpErr(404, 'Геймпасс не найден');
   if (pass.price !== price) throw httpErr(409, `Цена геймпасса должна быть ${price} R$. Перепроверь геймпасс.`);
+  const reg = await passRegional(gamepassId);
+  if (reg === 'on') throw httpErr(409, 'У геймпасса включены региональные цены. Отключи их (Creator Hub → Монетизация → Геймпассы → Отключить управляемые цены) и перепроверь.');
+  if (reg === 'unknown' && body.regionalOffConfirmed !== true) throw httpErr(409, 'Подтверди, что региональные цены у геймпасса выключены.');
 
   const col = d.collection('artifacts').doc(APP_ID).collection('users').doc(decoded.uid).collection('transactions');
   const dup = await col.where('gamepassId', '==', gamepassId).where('status', '==', 'Ожидание').limit(1).get();
@@ -206,7 +228,7 @@ http.createServer(async (req, res) => {
       }
       if (url.pathname === '/api/feed') return send(200, await getFeed());
       if ((m = url.pathname.match(/^\/api\/games\/(\d{1,15})$/))) return send(200, await getGames(m[1]));
-      if ((m = url.pathname.match(/^\/api\/passes\/(\d{1,15})$/))) return send(200, await getPasses(m[1]));
+      if ((m = url.pathname.match(/^\/api\/passes\/(\d{1,15})$/))) return send(200, await getPassesChecked(m[1], parseInt(url.searchParams.get('price')) || 0));
       return send(404, { error: 'Нет такого метода' });
     }
     const file = path.join(__dirname, url.pathname === '/' ? 'index.html' : path.normalize(url.pathname).replace(/^(\.\.[/\\])+/, ''));
