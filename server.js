@@ -58,11 +58,33 @@ const getUser = name => cached('u:' + name.toLowerCase(), 60_000, async () => {
   } catch {}
   return { id: u.id, name: u.name, displayName: u.displayName, avatarUrl };
 });
+const okImg = u => (typeof u === 'string' && /^https:\/\/[a-z0-9.-]+\.rbxcdn\.com\//i.test(u)) ? u : null;
+// Иконки плейсов (kind='game', по universeId) и геймпассов (kind='pass'). Ошибка тут не ломает заказ: просто без картинок.
+async function thumbs(kind, ids) {
+  if (!ids.length) return {};
+  const list = ids.slice(0, 100).join(',');
+  const url = kind === 'game'
+    ? `https://thumbnails.roblox.com/v1/games/icons?universeIds=${list}&returnPolicy=PlaceHolder&size=128x128&format=Png&isCircular=false`
+    : `https://thumbnails.roblox.com/v1/game-passes?gamePassIds=${list}&size=150x150&format=Png&isCircular=false`;
+  try {
+    const d = await rbx(url), m = {};
+    (d.data || []).forEach(x => { m[x.targetId] = okImg(x.imageUrl); });
+    return m;
+  } catch { return {}; }
+}
+
 const getGames = uid => cached('g:' + uid, 30_000, async () => {
   const d = await rbx(`https://games.roblox.com/v2/users/${uid}/games?accessFilter=Public&limit=50&sortOrder=Asc`);
-  return (d.data || []).map(g => ({ id: g.id, name: g.name, rootPlace: { id: g.rootPlace && g.rootPlace.id } }));
+  const list = (d.data || []).map(g => ({ id: g.id, name: g.name, rootPlace: { id: g.rootPlace && g.rootPlace.id } }));
+  const t = await thumbs('game', list.map(g => g.id));
+  return list.map(g => ({ ...g, iconUrl: t[g.id] || null }));
 });
 async function getPasses(uni) {                        // без кэша: перепроверка должна видеть свежее
+  const list = await getPassesRaw(uni);
+  const t = await thumbs('pass', list.map(p => p.id));
+  return list.map(p => ({ ...p, iconUrl: t[p.id] || null }));
+}
+async function getPassesRaw(uni) {
   try {
     const d = await rbx(`https://apis.roblox.com/game-passes/v1/universes/${uni}/game-passes?passView=Full&pageSize=100`);
     return (d.gamePasses || []).map(p => ({ id: p.id ?? p.gamePassId, name: p.name ?? p.displayName,
